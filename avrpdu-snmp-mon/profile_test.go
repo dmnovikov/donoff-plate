@@ -84,6 +84,29 @@ func TestElemyIPDU(t *testing.T) {
 	}
 }
 
+func TestAten(t *testing.T) {
+	all, err := loadProfiles("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := matchProfile(all, ".1.3.6.1.4.1.21317") // the PE8208G answers with the bare enterprise number
+	if p == nil || p.ID != "aten-pe" || p.Vendor != "ATEN" {
+		t.Fatalf("ATEN not matched: %v", p)
+	}
+	if p.ATS.Inputs != 1 || p.Has["ats.active"] || p.Has["switch"] || !p.Has["input.kwh"] || !p.Has["outlet.kwh"] {
+		t.Errorf("ATEN has: %v", p.Has)
+	}
+	if p.Input.V.oid(1) != ".1.3.6.1.4.1.21317.1.3.2.2.2.1.99.1.3.1" || p.Input.V.Scale != 0.001 {
+		t.Errorf("v %s %v", p.Input.V.oid(1), p.Input.V.Scale)
+	}
+	if o := p.Outlets; o.On.oid(8) != ".1.3.6.1.4.1.21317.1.3.2.2.2.1.5.1.2.8" || o.On.yes() != 2 || !o.Alarms[0].alarm(4) || o.Alarms[0].alarm(2) {
+		t.Errorf("outlet on %s", o.On.oid(8))
+	}
+	if a := p.Alarms[0]; !a.alarm(1) || a.alarm(2) || a.alarm(3) {
+		t.Error("breaker: only off is an alarm")
+	}
+}
+
 func TestRaritan(t *testing.T) {
 	all, err := loadProfiles("")
 	if err != nil {

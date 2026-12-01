@@ -334,7 +334,7 @@ func missing(v gosnmp.SnmpPDU) bool {
 
 func text(v gosnmp.SnmpPDU) string {
 	if b, ok := v.Value.([]byte); ok {
-		return strings.TrimSpace(string(b))
+		return strings.TrimSpace(strings.Trim(string(b), "\x00")) // ATEN: an empty name is one zero byte
 	}
 	return ""
 }
