@@ -150,6 +150,39 @@ type Hub struct {
 	influx       *Influx // nil = no history
 }
 
+// setTopics fills the full MQTT topic of every series of a history: the topic the device uses now
+// ("sensors/temp_out", or the old bare "temp_out"), else the usual one.
+func (h *Hub) setTopics(x *History) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	prefix := "/" + h.creds.User + "/" + x.Dev + "/out/"
+	var now map[string]Value
+	if d := h.dev[x.Dev]; d != nil {
+		now = d.Topics
+	}
+	sub := func(name, kind string) string {
+		if _, ok := now[kind+name]; ok {
+			return kind + name
+		}
+		if _, ok := now[name]; ok {
+			return name
+		}
+		if kind == "relays/" && !strings.HasPrefix(name, "r") { // the old bare bN
+			return name
+		}
+		return kind + name
+	}
+	for i := range x.Temps {
+		x.Temps[i].Topic = prefix + sub(x.Temps[i].Name, "sensors/")
+	}
+	for i := range x.Others {
+		x.Others[i].Topic = prefix + sub(x.Others[i].Name, "sensors/")
+	}
+	for i := range x.Relays {
+		x.Relays[i].Topic = prefix + sub(x.Relays[i].Name, "relays/")
+	}
+}
+
 func New(c Creds) *Hub {
 	return &Hub{creds: c, dev: map[string]*Device{}, groups: map[string]string{}, comments: map[string]string{},
 		st: BrokerState{Server: net.JoinHostPort(c.Host, strconv.Itoa(c.Port)), User: c.User, Since: time.Now()}}
@@ -887,6 +920,7 @@ func (h *Hub) Handler(trusted []netip.Prefix) http.Handler {
 			reply(w, 400, map[string]string{"error": err.Error()})
 			return
 		}
+		h.setTopics(x)
 		reply(w, 200, x)
 	})
 	m.HandleFunc("PUT /api/v1/group", func(w http.ResponseWriter, r *http.Request) {

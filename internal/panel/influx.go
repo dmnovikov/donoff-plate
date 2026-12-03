@@ -219,8 +219,9 @@ var ranges = map[string]struct{ d, step time.Duration }{
 const onStep = time.Minute
 
 type Series struct {
-	Name string       `json:"name"`
-	Pts  [][2]float64 `json:"pts"` // [unix seconds (the end of the step), mean]
+	Name  string       `json:"name"`
+	Topic string       `json:"topic,omitempty"` // the full MQTT topic: /<user>/<dev>/out/sensors/temp_out (set by the panel)
+	Pts   [][2]float64 `json:"pts"`             // [unix seconds (the end of the step), mean]
 }
 
 type RelayHist struct {
@@ -234,7 +235,7 @@ type History struct {
 	Range  string      `json:"range"`
 	From   time.Time   `json:"from"`
 	To     time.Time   `json:"to"`
-	Step   float64     `json:"step"` // seconds
+	Step   float64     `json:"step"`   // seconds
 	Temps  []Series    `json:"temps"`  // temp_*
 	Others []Series    `json:"others"` // the other sensors: sct013_1, current, pzem_power, ...
 	Relays []RelayHist `json:"relays"`

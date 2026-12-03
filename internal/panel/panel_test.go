@@ -307,3 +307,20 @@ func TestPruneByMeta(t *testing.T) {
 		t.Fatalf("topics: %v", got)
 	}
 }
+
+func TestHistoryTopics(t *testing.T) {
+	h := New(Creds{User: "donoff"})
+	h.onMessage("/donoff/", "/donoff/old/out/temp_in", "21.00")
+	h.onMessage("/donoff/", "/donoff/old/out/sensors/temp_out", "22.00")
+	x := &History{Dev: "old", Temps: []Series{{Name: "temp_in"}, {Name: "temp_out"}, {Name: "temp_x"}},
+		Relays: []RelayHist{{Series: Series{Name: "r1"}}, {Series: Series{Name: "b1"}}}}
+	h.setTopics(x)
+	for i, want := range []string{"/donoff/old/out/temp_in", "/donoff/old/out/sensors/temp_out", "/donoff/old/out/sensors/temp_x"} {
+		if x.Temps[i].Topic != want {
+			t.Errorf("%s: %q", want, x.Temps[i].Topic)
+		}
+	}
+	if x.Relays[0].Topic != "/donoff/old/out/relays/r1" || x.Relays[1].Topic != "/donoff/old/out/b1" {
+		t.Error(x.Relays[0].Topic, x.Relays[1].Topic)
+	}
+}
