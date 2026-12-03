@@ -105,6 +105,8 @@ details.more > summary { font-size: 12px; }
 .hint { color: var(--muted); padding: 30px; text-align: center; }
 .gear { padding: 2px 8px; font-size: 17px; line-height: 1.3; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); color: var(--text); cursor: pointer; }
 .gear:hover { border-color: var(--muted); }
+#tbtn { margin-left: -8px; }
+@media (max-width: 480px) { #count { display: none; } #tbtn { margin-left: auto; } }  /* phone: "Все N" shows the count, the button stays on the first line */ #tbtn.on { background: #0b0d10; color: #4ade80; border-color: #0b0d10; }
 .sett { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.35); display: flex; align-items: flex-start; justify-content: center; padding: 50px 12px; overflow-y: auto; }
 .sett[hidden] { display: none; }
 .sett .box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; width: 100%; max-width: 480px; padding: 14px 16px; }
@@ -167,6 +169,18 @@ textarea { padding: 4px 8px; font: inherit; font-size: 13px; color: var(--text);
 .hbtn .sc { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
 .hbtn .go { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); color: var(--text); text-decoration: none; font-size: 18px; }
 .hbtn .go:hover { border-color: var(--muted); }
+/* the "Терминал" tab: one terminal for all the sockets */
+#term { background: #0b0d10; color: #e8eaed; border-radius: 10px; padding: 8px 10px; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; display: flex; flex-direction: column; height: calc(100vh - 150px); min-height: 300px; }
+#term[hidden] { display: none; }
+#term.kb { position: fixed; left: 0; right: 0; z-index: 50; border-radius: 0; min-height: 0; }
+#tout { flex: 1; overflow-y: auto; display: flex; flex-direction: column; white-space: pre-wrap; overflow-wrap: anywhere; }
+#tout > :first-child { margin-top: auto; }
+#tout .tm { color: #7d8590; } #tout .tc { color: #ffffff; font-weight: 600; } #tout .te { color: #fb923c; } #tout .tg { color: #4ade80; } #tout .tk { color: #7dd3fc; } #tout .td { color: #7d8590; } #tout .tw { color: #facc15; }
+@media (max-width: 600px) { #term { font-size: 11px; padding: 6px; height: calc(100vh - 130px); } }
+#tline { display: flex; gap: 6px; align-items: center; border-top: 1px solid #30363d; padding-top: 6px; margin-top: 4px; }
+#tpr { color: #4ade80; white-space: nowrap; }
+#tin { flex: 1; min-width: 0; background: transparent; color: #ffffff; border: 0; outline: 0; padding: 2px 0; font: inherit; caret-color: #ffffff; }
+#tin::placeholder { color: #5c6470; }
 </style>
 </head>
 <body>
@@ -174,6 +188,7 @@ textarea { padding: 4px 8px; font: inherit; font-size: 13px; color: var(--text);
   <h1>donoff</h1>
   <span class="meta"><span class="dot" id="bdot"></span> <span id="broker">…</span></span>
   <span class="meta" id="count"></span>
+  <button class="gear" id="tbtn" title="терминал: один для всех розеток" aria-label="терминал">⌨</button>
   <input type="search" id="filter" placeholder="фильтр: имя или комментарий">
   <button class="gear" id="gear" title="настройки">⚙</button>
   <nav class="tabs" id="tabs"></nav>
@@ -189,6 +204,7 @@ textarea { padding: 4px 8px; font: inherit; font-size: 13px; color: var(--text);
   <div class="hint" id="hint" hidden></div>
   <div id="groups"></div>
   <datalist id="grouplist"></datalist>
+  <div id="term" hidden><div id="tout"></div><div id="tline"><span id="tpr">donoff&gt;</span><input id="tin" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="help — команды"></div></div>
   <div class="empty" id="empty" hidden>Устройств пока нет — жду сообщений от брокера…</div>
 </main>
 <script>
@@ -828,15 +844,24 @@ async function refresh() {
   if ((names.length || nArch) && allBy.get('').length) tabList.push(['', 'Без группы', allBy.get('')]);
   for (const n of pending) tabList.push([n, n, []]);
   tabList.push([ARCH, '🗄 ' + ARCH, allBy.get(ARCH)]);
-  if (all.length && !tabList.some(x => x[0] === tab)) setTab('*', false);  // a group that is gone (not before the first data)
+  if (all.length && tab !== TERM && !tabList.some(x => x[0] === tab)) setTab('*', false);  // a group that is gone (not before the first data)
   const tabsHtml = tabList.map(([k, label, list]) => {
     // "Все": the dot is the link to the MQTT broker (green / red); a group: red when it has a device without a link
     if (k === '*') return `<button class="tab${k === tab ? ' on' : ''}" data-g="*" title="${esc(label)}"><span class="tn">${esc(label)}</span><span class="n">${list.length}</span><span class="off${s.broker.connected ? ' mq' : ''}" title="${s.broker.connected ? 'связь с MQTT есть' : 'нет связи с MQTT'}"></span></button>`;
     const off = k !== ARCH && list.some(d => age(d.last_seen) > 300 || (d.topics && d.topics.status && d.topics.status.v === 'offline'));
     return `<button class="tab${k === tab ? ' on' : ''}${k === ARCH ? ' arch' : ''}" data-g="${esc(k)}" title="${esc(label)}"><span class="tn">${esc(label)}</span><span class="n">${list.length}</span>${off ? '<span class="off" title="есть устройства без связи"></span>' : ''}</button>`;
   }).join('') + '<button class="tab add" data-g="+" title="новая группа">+</button>';
+  // the terminal: a button in the header, not a tab
+  $('tbtn').classList.toggle('on', tab === TERM);
+  const tabsHtml2 = tabsHtml;
   const tb = $('tabs');
-  if (tb.dataset.html !== tabsHtml) { tb.innerHTML = tabsHtml; tb.dataset.html = tabsHtml; }
+  if (tb.dataset.html !== tabsHtml2) { tb.innerHTML = tabsHtml2; tb.dataset.html = tabsHtml2; }
+  TS = s; TALL = all;
+  const inTerm = tab === TERM;
+  const wasHidden = $('term').hidden;
+  $('term').hidden = !inTerm; $('groups').hidden = inTerm;
+  if (inTerm && wasHidden) { const o = $('tout'); o.scrollTop = o.scrollHeight; }
+  if (inTerm) { $('hint').hidden = true; $('empty').hidden = true; return; }
   const order = (tab === '*' ? [...names, ''] : [tab]).filter(n => by.has(n) && by.get(n).length);
   const hint = $('hint');
   hint.hidden = !(tab !== '*' && !order.length && all.length);
@@ -866,7 +891,7 @@ async function refresh() {
 
 // the open tab: in the address (#g=...) and remembered in this browser; "*" = all, "" = without a group
 let tab = '*', pending = [], groupOrder = [], shownGroups = [], groupCount = () => 0;
-const ARCH = 'Архив';
+const ARCH = 'Архив', TERM = '@term'; // TERM: the terminal tab, not a group
 try { pending = JSON.parse(localStorage.getItem('donoff.pendingGroups') || '[]').filter(x => typeof x === 'string'); } catch (e) { pending = []; }
 function savePending() { try { localStorage.setItem('donoff.pendingGroups', JSON.stringify(pending)); } catch (e) {} }
 function setTab(t, go = true) {
@@ -882,13 +907,14 @@ function setTab(t, go = true) {
   else { try { tab = localStorage.getItem('donoff.tab') ?? '*'; } catch (e) {} }
 }
 window.addEventListener('hashchange', () => { const m = location.hash.match(/^#g=(.*)$/); setTab(m ? decodeURIComponent(m[1]) : '*'); });
+$('tbtn').addEventListener('click', () => setTab(tab === TERM ? '*' : TERM));
 $('tabs').addEventListener('click', e => {
   const b = e.target.closest('.tab'); if (!b) return;
   if (b.dataset.g !== '+') return setTab(b.dataset.g);
   const n = newGroup();
   if (n) setTab(n);
 });
-const dropTab = e => { const b = e.target.closest && e.target.closest('.tab'); return b && b.dataset.g !== '*' && b.dataset.g !== '+' ? b : null; };
+const dropTab = e => { const b = e.target.closest && e.target.closest('.tab'); return b && b.dataset.g !== '*' && b.dataset.g !== '+' && b.dataset.g !== TERM ? b : null; };
 $('tabs').addEventListener('dragover', e => {
   const b = dropTab(e); if (!b || !e.dataTransfer.types.includes('text/x-dev')) return;
   e.preventDefault(); e.dataTransfer.dropEffect = 'move';
@@ -958,6 +984,203 @@ $('sett').addEventListener('click', async e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sett').hidden) $('sett').hidden = true; });
 $('filter').addEventListener('input', refresh);
+
+// ---------- the terminal tab: "ls", "sh server", "enter dmzk15" (then everything goes to it), "run dmzk15,dmzk11 sh time" ----------
+let TS = null, TALL = [], tctx = '', tconfirm = null, thist = [], thi = -1;
+try { thist = JSON.parse(localStorage.getItem('donoff.thist') || '[]').filter(x => typeof x === 'string').slice(-200); } catch (e) { thist = []; }
+const tout = $('tout'), tin = $('tin');
+// Phone keyboard: the browser covers the page with it (the layout keeps its height), so the terminal
+// is pinned to the visible part of the screen while the keyboard is open, prompt right above it.
+function tfit() {
+  const t = $('term'), vv = window.visualViewport;
+  if (!vv) return;
+  const kb = !t.hidden && window.innerHeight - vv.height > 120;
+  if (kb) {
+    t.classList.add('kb');
+    t.style.top = vv.offsetTop + 'px';
+    t.style.height = vv.height + 'px';
+  } else if (t.classList.contains('kb')) {
+    t.classList.remove('kb');
+    t.style.top = t.style.height = '';
+  } else return;
+  tout.scrollTop = tout.scrollHeight;
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', tfit); visualViewport.addEventListener('scroll', tfit); }
+function tprint(html, cls) {
+  const div = document.createElement('div');
+  if (cls) div.className = cls;
+  div.innerHTML = html;
+  const bottom = tout.scrollTop + tout.clientHeight >= tout.scrollHeight - 4;
+  tout.appendChild(div);
+  while (tout.childElementCount > 2000) tout.firstChild.remove();
+  if (bottom) tout.scrollTop = tout.scrollHeight;
+  return div;
+}
+const tsay = (text, cls) => tprint(esc(text), cls);
+const tprompt = () => { $('tpr').textContent = (tctx || 'donoff') + '>'; };
+const devOnline = d => !(d.topics && d.topics.status && d.topics.status.v === 'offline') && age(d.last_seen) <= 300;
+const tdev = id => TALL.find(d => d.id === id);
+// "dmzk15,dmzk11", "dmzk*", "*": the sockets, archive left out of the patterns
+function tpick(list) {
+  const out = [], bad = [], masked = new Set();
+  for (const w of list.split(',').map(x => x.trim()).filter(Boolean)) {
+    if (w.includes('*')) {
+      const re = new RegExp('^' + w.split('*').map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$', 'i');
+      const m = TALL.filter(d => re.test(d.id) && groups[d.id] !== ARCH).map(d => d.id);
+      if (m.length) { out.push(...m); m.forEach(x => masked.add(x)); } else bad.push(w);
+    } else if (tdev(w)) out.push(w); else bad.push(w);
+  }
+  return { ids: [...new Set(out)].sort(), bad, masked };
+}
+const THELP = [
+  ['ls [маска]', 'список розеток: связь, группа, температура, реле (ls dmzk*)'],
+  ['sh server', 'к какому брокеру MQTT подключена панель'],
+  ['sh login', 'под каким логином'],
+  ['enter dmzk15', 'войти в розетку (или cd, dev): дальше всё уходит ей, exit — выйти'],
+  ['run dmzk15 sh time', 'команда розетке без входа; @dmzk15 sh time — то же'],
+  ['run dmzk15,dmzk11 sh time', 'нескольким; dmzk* — по маске, * — всем (кроме архива)'],
+  ['clear', 'очистить экран'],
+];
+function thelp() {
+  tsay('команды терминала:', 'tk');
+  for (const [c, d] of THELP) tprint(`  <b>${esc(c.padEnd(28))}</b><span class="td">${esc(d)}</span>`);
+  tsay('внутри розетки: ls — датчики и реле (ls sensors, ls relays), остальное уходит розетке как есть (sh time, r11, hotter=1); help — команды розетки; exit или .. — выйти', 'td');
+  tsay('↑/↓ — прошлые команды, Tab — дописать имя розетки. Изменения сразу нескольким розеткам спрашивают подтверждение.', 'td');
+}
+function tdevHelp() {
+  for (const [t, rows] of HELP) { tsay(t + ':', 'tk'); for (const [c, d] of rows) tprint(`  <b>${esc(c.padEnd(22))}</b><span class="td">${esc(d)}</span>`); }
+  tsay('ls — датчики и реле со значениями (ls sensors, ls relays): это панель, розетку не спрашивает; exit или .. — выйти из розетки; ² — только новая прошивка', 'td');
+}
+function tls(mask) {
+  const { ids } = mask ? tpick(mask) : { ids: TALL.filter(d => groups[d.id] !== ARCH).map(d => d.id).sort() };
+  if (!ids.length) return tsay('нет розеток' + (mask ? ' по маске ' + mask : ''), 'te');
+  const w = Math.max(6, ...ids.map(x => x.length)) + 1;
+  tprint(`<span class="td">${esc('имя'.padEnd(w) + 'связь'.padEnd(13) + 'темп.'.padEnd(7) + 'реле'.padEnd(6) + 'группа')}</span>`);
+  for (const id of ids) {
+    const d = tdev(id), t = d.topics || {}, on = devOnline(d);
+    const pt = primaryTemp(t, d.params), temp = pt && Number(pt[1].v) > -127 ? Number(pt[1].v).toFixed(1) + '°' : '—';
+    const rel = Object.keys(t).filter(relayKey).sort().map(k => t[k].v === '1' ? '1' : '0').join('') || '—';
+    const link = on ? (age(d.last_seen) > 60 ? 'молчит ' + ago(d.last_seen) : 'на связи') : 'нет ' + ago(d.last_seen);
+    tprint(`<b>${esc(id.padEnd(w))}</b><span class="${!on ? 'te' : age(d.last_seen) > 60 ? 'tw' : 'tg'}">${esc(link.padEnd(13))}</span>${esc(temp.padEnd(7) + rel.padEnd(6))}<span class="td">${esc(groups[id] || '')}</span>`);
+  }
+  tsay(`${ids.length} розеток, на связи ${ids.filter(id => devOnline(tdev(id))).length}`, 'td');
+}
+// inside a socket: what the panel knows of it (its last MQTT values), the socket is not asked
+function tlsDev(id, what) {
+  const d = tdev(id); if (!d) return tsay('нет розетки ' + id, 'te');
+  const t = d.topics || {}, keys = Object.keys(t).sort();
+  const sens = keys.filter(k => !relayKey(k) && !isTime(k) && !isStatus(k) && !k.endsWith('_json') && !/^(meta|info|log)$/.test(k));
+  const rel = keys.filter(relayKey);
+  const row = (k, v) => tprint(`  <b>${esc(sensorName(k).replace(/^relays\//, '').padEnd(14))}</b>${esc(String(v).padEnd(12))}<span class="td">${esc(ago(t[k].at))} назад</span>`, Number(t[k].v) <= -127 ? 'te' : '');
+  if (what !== 'relays') {
+    tsay(`датчики (${sens.length}):`, 'tk');
+    if (!sens.length) tsay('  нет', 'td');
+    for (const k of sens) row(k, t[k].v);
+  }
+  if (what !== 'sensors') {
+    tsay(`реле (${rel.length}):`, 'tk');
+    if (!rel.length) tsay('  нет', 'td');
+    for (const k of rel) row(k, t[k].v === '1' ? 'вкл' : t[k].v === '0' ? 'выкл' : t[k].v);
+  }
+  if (what === 'all') tsay(`связь: ${devOnline(d) ? 'на связи' : 'нет'}, последнее сообщение ${ago(d.last_seen)} назад`, 'td');
+}
+// send one command and print what the socket answers (/out/info and /out/log) until it is quiet
+async function tsend(id, cmd, tag) {
+  const pre = tag ? `<b>${esc(id)}:</b> ` : '';
+  let tries = 0;
+  for (;;) {
+    try { await api('/api/v1/cmd', { method: 'POST', body: JSON.stringify({ dev: id, cmd }) }); break; }
+    catch (e) {
+      if (/one command a second/.test(e.message) && tries++ < 3) { await new Promise(r => setTimeout(r, 1200)); continue; }
+      tprint(pre + esc('ошибка: ' + e.message), 'te'); return;
+    }
+  }
+  const t0 = Date.now(); let since = null, seen = new Set(), last = 0;
+  while (Date.now() - t0 < 6000 && (!last || Date.now() - last < 1500)) {
+    await new Promise(r => setTimeout(r, 500));
+    let s; try { s = await api('/api/v1/state'); } catch (e) { continue; }
+    const d = (s.devices || []).find(x => x.id === id); if (!d) continue;
+    if (!since) { const o = d.info.filter(m => m.out && m.text === cmd).pop(); if (!o) continue; since = o.at; }
+    const ans = [...d.info.filter(m => !m.out && !m.auto), ...d.log].filter(m => m.at > since && !seen.has(m.at + m.text)).sort((x, y) => x.at < y.at ? -1 : 1);
+    for (const m of ans) {
+      seen.add(m.at + m.text); last = Date.now();
+      tprint(`${pre}<span class="tm">${hm(m.at)}</span> ${esc(m.text)}`, /^E:/.test(m.text) ? 'te' : '');
+    }
+  }
+  const d1 = tdev(id);
+  if (!seen.size) tprint(pre + 'нет ответа' + (d1 && !devOnline(d1) ? ` (нет связи ${ago(d1.last_seen)})` : ''), 'te');
+}
+async function trun(list, cmd) {
+  const p = tpick(list);
+  if (p.bad.length) tsay('нет розеток: ' + p.bad.join(', '), 'te');
+  // a mask takes only the sockets on line; a name given in full is sent to anyway
+  const off = p.ids.filter(id => p.masked.has(id) && !devOnline(tdev(id)));
+  if (off.length) tsay('пропущены, нет связи: ' + off.join(', '), 'td');
+  const ids = p.ids.filter(id => !off.includes(id));
+  if (!ids.length || !cmd) return tsay(cmd ? 'некому отправить' : 'нужна команда: run dmzk15 sh time', 'te');
+  if (ids.length > 1 && !/^sh\s/i.test(cmd)) {
+    tsay(`отправить «${cmd}» на ${ids.length} розеток (${ids.join(', ')})? y/n`, 'te');
+    tconfirm = () => Promise.all(ids.map(id => tsend(id, cmd, true)));
+    $('tpr').textContent = 'y/n>';
+    return;
+  }
+  await Promise.all(ids.map(id => tsend(id, cmd, ids.length > 1)));
+}
+async function texec(line) {
+  if (tconfirm) {
+    const go = tconfirm; tconfirm = null; tprompt();
+    return /^(y|yes|д|да)$/i.test(line) ? go() : tsay('отменено', 'td');
+  }
+  let m;
+  if (!line) return;
+  if (/^clear$/i.test(line)) { tout.innerHTML = ''; return; }
+  if ((m = line.match(/^(?:run\s+(\S+)|@(\S+))\s*(.*)$/i))) return trun(m[1] || m[2], m[3].trim());
+  if (tctx) {
+    if (/^(exit|\.\.|quit)$/i.test(line)) { tctx = ''; tprompt(); return; }
+    if (/^(help|\?)$/i.test(line)) return tdevHelp();
+    if ((m = line.match(/^ls(?:\s+(sensors|relays|all))?$/i))) return tlsDev(tctx, (m[1] || 'all').toLowerCase());
+    return tsend(tctx, line, false);
+  }
+  if (/^(help|\?)$/i.test(line)) return thelp();
+  if ((m = line.match(/^ls(?:\s+(.+))?$/i))) return tls(m[1] && m[1].trim());
+  if (/^sh\s+server$/i.test(line)) return tsay(`${TS ? TS.broker.server : '?'} — ${TS && TS.broker.connected ? 'подключено' : 'нет связи' + (TS && TS.broker.error ? ': ' + TS.broker.error : '')}`);
+  if (/^sh\s+login$/i.test(line)) return tsay(TS ? TS.broker.user : '?');
+  if ((m = line.match(/^(?:enter|cd|dev)\s+(\S+)$/i))) {
+    if (!tdev(m[1])) return tsay('нет розетки ' + m[1] + ' (ls — список)', 'te');
+    tctx = m[1]; tprompt();
+    const d = tdev(tctx);
+    return tsay(`${tctx}: ${devOnline(d) ? 'на связи' : 'не на связи, ' + ago(d.last_seen)}${groups[tctx] ? ' · ' + groups[tctx] : ''}${comments[tctx] ? ' · ' + comments[tctx] : ''}. exit — выйти`, 'td');
+  }
+  if (/^(exit|\.\.)$/i.test(line)) return tsay('вы не в розетке', 'td');
+  tsay('не знаю такой команды: ' + line + ' (help — список; войти в розетку: enter имя)', 'te');
+}
+tin.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    const line = tin.value.trim(); tin.value = ''; thi = -1;
+    tprint(`<span class="tg">${esc($('tpr').textContent)}</span> ${esc(line)}`, 'tc');
+    if (line && !tconfirm) { if (thist[thist.length - 1] !== line) thist.push(line); thist = thist.slice(-200); try { localStorage.setItem('donoff.thist', JSON.stringify(thist)); } catch (err) {} }
+    texec(line).catch(err => tsay('ошибка: ' + err.message, 'te'));
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    if (!thist.length) return;
+    e.preventDefault();
+    thi = e.key === 'ArrowUp' ? (thi < 0 ? thist.length - 1 : Math.max(0, thi - 1)) : (thi < 0 ? -1 : thi + 1);
+    if (thi >= thist.length) thi = -1;
+    tin.value = thi < 0 ? '' : thist[thi];
+  } else if (e.key === 'Tab') {
+    // the socket name: after enter/cd/dev/run/@, at the comma of a list, or the word itself in "ls"
+    const v = tin.value, m = v.match(/^((?:enter|cd|dev|run|ls)\s+(?:\S*,)?|@(?:\S*,)?)([^\s,]*)$/i);
+    if (!m) return;
+    e.preventDefault();
+    const ids = TALL.map(d => d.id).filter(id => id.toLowerCase().startsWith(m[2].toLowerCase())).sort();
+    if (ids.length === 1) tin.value = m[1] + ids[0] + (/^(enter|cd|dev|run|@)/i.test(m[1]) ? ' ' : '');
+    else if (ids.length > 1) {
+      let c = ids[0]; for (const x of ids) while (!x.toLowerCase().startsWith(c.toLowerCase())) c = c.slice(0, -1);
+      tin.value = m[1] + c; tsay(ids.join('  '), 'td');
+    }
+  }
+});
+$('term').addEventListener('click', () => { if (!getSelection().toString()) tin.focus(); });
+tsay('donoff: один терминал для всех розеток. help — команды, ls — список розеток.', 'td');
 refresh(); setInterval(refresh, 2000);
 </script>
 </body>
