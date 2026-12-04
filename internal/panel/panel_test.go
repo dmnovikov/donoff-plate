@@ -324,3 +324,24 @@ func TestHistoryTopics(t *testing.T) {
 		t.Error(x.Relays[0].Topic, x.Relays[1].Topic)
 	}
 }
+
+// a person's command right after a poll command: its answer goes to the feed, not taken for the poll's
+func TestManualAfterPoll(t *testing.T) {
+	h := New(Creds{User: "donoff"})
+	p := "/donoff/"
+	h.onMessage(p, "/donoff/plugzb1/out/relays/r1", "0")
+	h.mu.Lock()
+	d := h.dev["plugzb1"]
+	noteSend(d, "sh hotter", time.Now(), true)
+	noteSend(d, "tsensor=rsensor", time.Now(), false)
+	h.mu.Unlock()
+	h.onMessage(p, "/donoff/plugzb1/out/info", "N:tsensor=temp_remote")
+	for _, x := range h.snapshot().Devices {
+		if x.ID != "plugzb1" {
+			continue
+		}
+		if n := len(x.Info); n == 0 || x.Info[n-1].Text != "N:tsensor=temp_remote" {
+			t.Errorf("the answer is not in the feed: %+v", x.Info)
+		}
+	}
+}

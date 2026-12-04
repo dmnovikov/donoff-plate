@@ -798,6 +798,22 @@ func (h *Hub) pollTargets() []string {
 	return ids
 }
 
+// noteSend records a command about to go to the device. The answers within 3 s of a poll command are the
+// poll's; a command of a person ends that window at once, or its answer (N:tsensor=..., a param) would be
+// taken for the poll's and kept out of the feed. Caller holds mu.
+func noteSend(d *Device, cmd string, now time.Time, auto bool) {
+	d.lastCmd = now
+	d.lastAsk = cmd
+	d.takeSent("", now) // only the cleanup: forget what was never echoed
+	d.sent = append(d.sent, sentCmd{cmd, now})
+	if auto {
+		d.autoUntil = now.Add(3 * time.Second)
+	} else {
+		d.autoUntil = time.Time{}
+		d.Info = push(d.Info, Msg{At: now, Text: cmd, Out: true})
+	}
+}
+
 func (h *Hub) send(dev, cmd string, auto bool) error {
 	cmd = strings.TrimSpace(cmd)
 	switch {
@@ -814,15 +830,7 @@ func (h *Hub) send(dev, cmd string, auto bool) error {
 		h.mu.Unlock()
 		return fmt.Errorf("the device takes one command a second: wait %.1f s", wait.Seconds())
 	}
-	d.lastCmd = time.Now()
-	d.lastAsk = cmd
-	d.takeSent("", d.lastCmd) // only the cleanup: forget what was never echoed
-	d.sent = append(d.sent, sentCmd{cmd, d.lastCmd})
-	if auto {
-		d.autoUntil = d.lastCmd.Add(3 * time.Second)
-	} else {
-		d.Info = push(d.Info, Msg{At: d.lastCmd, Text: cmd, Out: true})
-	}
+	noteSend(d, cmd, time.Now(), auto)
 	h.mu.Unlock()
 	topic := "/" + h.creds.User + "/" + dev + "/in/params"
 	t := h.cli.Publish(topic, 0, false, cmd)
