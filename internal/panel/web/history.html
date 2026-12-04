@@ -37,6 +37,8 @@ main { max-width: 1200px; margin: 0 auto; padding: 12px 16px 24px; }
 .box h2 small { color: var(--muted); font-weight: 400; font-size: 12px; }
 .topic { color: var(--muted); font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; margin: -2px 0 4px; user-select: all; overflow-wrap: anywhere; }
 .legend .topic { display: block; margin: 0; }
+.topic .rs { user-select: all; color: var(--text, inherit); }
+.topic .rsw { user-select: none; }
 .duty { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .duty > div { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .duty b { font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -149,8 +151,14 @@ function groupOthers(list) {
   for (const s of list) { if (!s.pts.length) continue; const u = unitOf(s.name); if (!g.has(u.k)) g.set(u.k, { ...u, series: [] }); g.get(u.k).series.push(s); }
   return [...g.values()].map(x => ({ ...x, series: x.series.slice(0, 4).map((s, i) => ({ ...s, color: `var(--t${i + 1})` })) }));
 }
-// the full MQTT topic of a series, under the title (a click selects it, to copy)
-const topicLine = s => s.topic ? `<div class="topic" title="топик MQTT">${esc(s.topic)}</div>` : '';
+// the full MQTT topic of a series, under the title (a click selects it, to copy); for a sensor also the
+// rsensor=<dev>/<sensor> setting that reads it on another device (a click selects only that, to paste as a command)
+const rsensorOf = t => { const m = /^\/[^/]+\/([^/]+)\/out\/sensors\/([^/]+)$/.exec(t || ''); return m ? `rsensor=${m[1]}/${m[2]}` : ''; };
+const topicLine = s => {
+  if (!s.topic) return '';
+  const rs = rsensorOf(s.topic);
+  return `<div class="topic" title="топик MQTT"><span class="rs">${esc(s.topic)}</span>${rs ? `<span class="rsw"> (</span><span class="rs" title="команда для другой розетки: температура отсюда в temp_remote">${esc(rs)}</span><span class="rsw">)</span>` : ''}</div>`;
+};
 function seriesBox(id, title, ts) {
   return `<div class="box"><h2>${title}${ts.length === 1 ? ` <small>${stat(ts[0].pts.map(p => p[1]))}</small>` : ''}</h2>`
     + (ts.length === 1 ? topicLine(ts[0]) : '')

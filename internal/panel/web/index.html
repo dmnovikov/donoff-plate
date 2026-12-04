@@ -24,6 +24,7 @@ header input { margin-left: auto; width: 200px; }
 main { max-width: 1400px; margin: 0 auto; padding: 16px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; align-items: start; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.rawtab { flex-basis: 100%; color: var(--muted); font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; margin-top: 4px; }
 .card.stale { background: var(--soft); filter: grayscale(1); opacity: .75; }
 .lost { margin: 2px 0 6px; font-size: 13px; color: var(--muted); }
 .lost b { color: var(--text); }
@@ -636,8 +637,15 @@ function makeCard(id) {
       hi = hist.length; raw.value = '';
     }
   }
+  // Tab: as in the terminal (tcomplete), the choices of the second Tab under the line for a while
+  const rawShow = x => {
+    let h = el.querySelector('.rawtab');
+    if (!h) { h = document.createElement('div'); h.className = 'rawtab'; raw.insertAdjacentElement('afterend', h); }
+    h.textContent = x; clearTimeout(h._t); h._t = setTimeout(() => h.remove(), 15000);
+  };
   raw.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); rawSend(); }
+    if (e.key === 'Tab') { e.preventDefault(); tcomplete(raw, id, rawShow); return; }
+    if (e.key === 'Enter') { e.preventDefault(); el.querySelector('.rawtab')?.remove(); rawSend(); }
     else if (e.key === 'ArrowUp' && hi > 0) { e.preventDefault(); raw.value = hist[--hi]; }
     else if (e.key === 'ArrowDown' && hi < hist.length) { e.preventDefault(); hi++; raw.value = hist[hi] || ''; }
   });
@@ -853,16 +861,17 @@ async function refresh() {
   }).join('') + '<button class="tab add" data-g="+" title="новая группа">+</button>';
   // the terminal: a button in the header, not a tab
   $('tbtn').classList.toggle('on', tab === TERM);
-  const tabsHtml2 = tabsHtml;
   const tb = $('tabs');
-  if (tb.dataset.html !== tabsHtml2) { tb.innerHTML = tabsHtml2; tb.dataset.html = tabsHtml2; }
+  if (tb.dataset.html !== tabsHtml) { tb.innerHTML = tabsHtml; tb.dataset.html = tabsHtml; }
   TS = s; TALL = all;
   const inTerm = tab === TERM;
   const wasHidden = $('term').hidden;
   $('term').hidden = !inTerm; $('groups').hidden = inTerm;
   if (inTerm && wasHidden) { const o = $('tout'); o.scrollTop = o.scrollHeight; }
   if (inTerm) { $('hint').hidden = true; $('empty').hidden = true; return; }
-  const order = (tab === '*' ? [...names, ''] : [tab]).filter(n => by.has(n) && by.get(n).length);
+  // "Все": one grid of every device (not the archive), not split by the groups
+  by.set('*', devs.filter(d => groups[d.id] !== ARCH));
+  const order = [tab].filter(n => by.has(n) && by.get(n).length);
   const hint = $('hint');
   hint.hidden = !(tab !== '*' && !order.length && all.length);
   if (!hint.hidden) hint.textContent = f ? 'Ничего не найдено по фильтру.' : tab === ARCH ? 'Архив пуст: сюда кладут старые устройства (✎ в карточке → «Архив», или перетащите карточку на эту вкладку). На «Все» они не показываются.' : 'В группе пока нет устройств: перетащите сюда карточку за заголовок (на вкладке «Все») или нажмите ✎ в карточке и укажите эту группу.';
@@ -875,7 +884,7 @@ async function refresh() {
       sections.set(n, sec);
     }
     const list = by.get(n);
-    sec.querySelector('h2').hidden = tab !== '*';
+    sec.querySelector('h2').style.display = 'none';  // one grid per tab, no titles
     sec.querySelector('.gname').textContent = n || (names.length || nArch ? 'Без группы' : 'Устройства');
     sec.querySelector('small').textContent = list.length;
     const grid = sec.querySelector('.grid');
@@ -1045,7 +1054,7 @@ function thelp() {
   tsay('команды терминала:', 'tk');
   for (const [c, d] of THELP) tprint(`  <b>${esc(c.padEnd(28))}</b><span class="td">${esc(d)}</span>`);
   tsay('внутри розетки: ls — датчики и реле (ls sensors, ls relays), остальное уходит розетке как есть (sh time, r11, hotter=1); help — команды розетки; exit или .. — выйти', 'td');
-  tsay('↑/↓ — прошлые команды, Tab — дописать имя розетки. Изменения сразу нескольким розеткам спрашивают подтверждение.', 'td');
+  tsay('↑/↓ — прошлые команды, Tab — дописать команду, датчик или имя розетки, Tab два раза — показать варианты. Изменения сразу нескольким розеткам спрашивают подтверждение.', 'td');
 }
 function tdevHelp() {
   for (const [t, rows] of HELP) { tsay(t + ':', 'tk'); for (const [c, d] of rows) tprint(`  <b>${esc(c.padEnd(22))}</b><span class="td">${esc(d)}</span>`); }
@@ -1154,6 +1163,53 @@ async function texec(line) {
   if (/^(exit|\.\.)$/i.test(line)) return tsay('вы не в розетке', 'td');
   tsay('не знаю такой команды: ' + line + ' (help — список; войти в розетку: enter имя)', 'te');
 }
+// Tab completion, as bash: the commands of a socket (from HELP), sh <its sensors and relays>, tsensor=<its
+// sensor>, rsensor=<other socket>/<sensor>; outside a socket the terminal commands and socket names.
+function tdevCmds(ids) {
+  const out = new Set(['help', 'ls', 'ls sensors', 'ls relays', 'exit', 'r10', 'r11', 'r20', 'r21', 'sh rsensor', 'tsensor=-', 'rsensor=-']);
+  for (const [, rows] of HELP) for (const [c] of rows) out.add(c.includes('=') ? c.slice(0, c.indexOf('=') + 1) : c);
+  for (const id of ids) {
+    const t = (tdev(id) || {}).topics || {};
+    for (const k of Object.keys(t)) {
+      if (relayKey(k)) { out.add('sh ' + k.replace(/^relays\//, '')); continue; }
+      if (isTime(k) || isStatus(k) || k.endsWith('_json') || /^(meta|info|log)$/.test(k) || String(t[k].v).startsWith('{')) continue;
+      out.add('sh ' + sensorName(k));
+      out.add('tsensor=' + sensorName(k));
+    }
+  }
+  for (const d of TALL) {
+    if (ids.includes(d.id)) continue;
+    for (const k of Object.keys(d.topics || {})) if (/^sensors\/[^/]+$/.test(k) && !k.endsWith('_json') && !String(d.topics[k].v).startsWith('{')) out.add('rsensor=' + d.id + '/' + sensorName(k));
+  }
+  return [...out];
+}
+function tcands(v, tctx) {
+  let m;
+  // a socket name: after enter/cd/dev/run/@, at the comma of a list, or the mask of ls
+  if ((m = v.match(/^((?:enter|cd|dev|run|ls)\s+(?:\S*,)?|@(?:\S*,)?)([^\s,]*)$/i)) && !(tctx && /^ls/i.test(m[1]))) {
+    const sp = /^(enter|cd|dev|run|@)/i.test(m[1]) ? ' ' : '';
+    return TALL.map(d => m[1] + d.id + sp);
+  }
+  if ((m = v.match(/^((?:run\s+|@)(\S+)\s+)/i))) return tdevCmds(tpick(m[2]).ids).map(c => m[1] + c);
+  if (tctx) return tdevCmds([tctx]);
+  return ['help', 'ls ', 'sh server', 'sh login', 'enter ', 'cd ', 'dev ', 'run ', 'clear'];
+}
+let ttab = { v: null, at: 0 };
+// inp: the input; ctx: the socket it talks to ('' = the terminal outside a socket); show: prints the choices
+function tcomplete(inp = tin, ctx = tctx, show = x => tsay(x, 'td')) {
+  const v = inp.value, lv = v.toLowerCase();
+  const c = [...new Set(tcands(v, ctx).filter(x => x.toLowerCase().startsWith(lv)))].sort();
+  if (!c.length) return;
+  if (c.length === 1) { inp.value = c[0]; ttab.v = null; return; }
+  let p = c[0];
+  for (const x of c) while (!x.toLowerCase().startsWith(p.toLowerCase())) p = p.slice(0, -1);
+  if (p.length > v.length) { inp.value = p; ttab = { inp, v: p, at: Date.now() }; return; }
+  if (ttab.inp === inp && ttab.v === v && Date.now() - ttab.at < 3000) { // the second Tab: the choices, as bash, without the typed words
+    const cut = Math.max(v.lastIndexOf(' '), v.lastIndexOf('=')) + 1;
+    show(c.filter(x => x.toLowerCase() !== lv).map(x => x.slice(cut)).join('  '));
+    ttab.v = null;
+  } else ttab = { inp, v, at: Date.now() };
+}
 tin.addEventListener('keydown', e => {
   if (e.key === 'Enter') {
     const line = tin.value.trim(); tin.value = ''; thi = -1;
@@ -1167,16 +1223,8 @@ tin.addEventListener('keydown', e => {
     if (thi >= thist.length) thi = -1;
     tin.value = thi < 0 ? '' : thist[thi];
   } else if (e.key === 'Tab') {
-    // the socket name: after enter/cd/dev/run/@, at the comma of a list, or the word itself in "ls"
-    const v = tin.value, m = v.match(/^((?:enter|cd|dev|run|ls)\s+(?:\S*,)?|@(?:\S*,)?)([^\s,]*)$/i);
-    if (!m) return;
     e.preventDefault();
-    const ids = TALL.map(d => d.id).filter(id => id.toLowerCase().startsWith(m[2].toLowerCase())).sort();
-    if (ids.length === 1) tin.value = m[1] + ids[0] + (/^(enter|cd|dev|run|@)/i.test(m[1]) ? ' ' : '');
-    else if (ids.length > 1) {
-      let c = ids[0]; for (const x of ids) while (!x.toLowerCase().startsWith(c.toLowerCase())) c = c.slice(0, -1);
-      tin.value = m[1] + c; tsay(ids.join('  '), 'td');
-    }
+    tcomplete();
   }
 });
 $('term').addEventListener('click', () => { if (!getSelection().toString()) tin.focus(); });
