@@ -21,6 +21,12 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; pad
 header h1 { font-size: 18px; margin: 0; }
 header .meta { color: var(--muted); font-size: 13px; }
 header input { margin-left: auto; width: 200px; }
+header #who { display: flex; gap: 10px; align-items: center; }
+header #who a, header #who button { color: var(--accent); text-decoration: none; background: none; border: 0; font: inherit; padding: 0; cursor: pointer; }
+/* a user without control: only looks (sh ... in the command line and the queries); not the admin: no groups, comments, settings */
+body.viewer .levels, body.viewer .ctl > .row:not(.con), body.viewer .thr, body.viewer .schd { display: none; }
+body:not(.admin) #gear, body:not(.admin) .tab.add, body:not(.admin) .ebtn { display: none; }
+body:not(.admin) .top[draggable] { cursor: default; }
 main { max-width: 1400px; margin: 0 auto; padding: 16px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; align-items: start; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
@@ -192,6 +198,7 @@ textarea { padding: 4px 8px; font: inherit; font-size: 13px; color: var(--text);
   <button class="gear" id="tbtn" title="терминал: один для всех розеток" aria-label="терминал">⌨</button>
   <input type="search" id="filter" placeholder="фильтр: имя или комментарий">
   <button class="gear" id="gear" title="настройки">⚙</button>
+  <span class="meta" id="who"></span>
   <nav class="tabs" id="tabs"></nav>
 </header>
 <div class="sett" id="sett" hidden><div class="box">
@@ -693,7 +700,7 @@ function makeCard(id) {
     else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveEd(); }
   });
   // drag the card by its title onto a tab: it goes into that group
-  el.addEventListener('dragstart', e => { if (!e.target.closest || !e.target.closest('.top')) return; e.dataTransfer.setData('text/x-dev', id); e.dataTransfer.effectAllowed = 'move'; });
+  el.addEventListener('dragstart', e => { if (!document.body.classList.contains('admin')) return e.preventDefault(); if (!e.target.closest || !e.target.closest('.top')) return; e.dataTransfer.setData('text/x-dev', id); e.dataTransfer.effectAllowed = 'move'; });
   cards.set(id, el);
   return el;
 }
@@ -822,7 +829,7 @@ async function refresh() {
   try { s = await api('/api/v1/state'); } catch (e) { $('bdot').className = 'dot bad'; $('broker').textContent = 'нет связи с панелью: ' + e.message; return; }
   now = new Date(s.now);
   $('bdot').className = 'dot ' + (s.broker.connected ? 'ok' : 'bad');
-  $('broker').textContent = `${s.broker.user}@${s.broker.server}` + (s.broker.connected ? '' : ' — ' + (s.broker.error || 'подключение…'));
+  $('broker').textContent = (s.broker.user ? `${s.broker.user}@` : '') + s.broker.server + (s.broker.connected ? '' : ' — ' + (s.broker.error || 'подключение…'));
   groups = s.groups || {};
   comments = s.comments || {};
   hasHistory = !!s.history;
@@ -839,6 +846,13 @@ async function refresh() {
   pending = pending.filter(n => !names.includes(n) && n !== ARCH);
   shownGroups = [...names, ...pending];
   savePending();
+  const me = s.me || { admin: true, control: true };
+  document.body.classList.toggle('admin', !!me.admin);
+  document.body.classList.toggle('viewer', !me.control);
+  const whoHtml = (me.name ? `<span>${esc(me.name)}${me.admin ? ' · админ' : me.control ? '' : ' · просмотр'}</span>` : '')
+    + (me.admin && s.users ? '<a href="/admin">Пользователи</a>' : '')
+    + (me.session ? '<form method="post" action="/logout" style="display:inline"><button>Выйти</button></form>' : '');
+  if ($('who').dataset.html !== whoHtml) { $('who').innerHTML = whoHtml; $('who').dataset.html = whoHtml; }
   $('grouplist').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
   const by = new Map(names.map(n => [n, []]));
   by.set('', []); by.set(ARCH, []);
@@ -852,6 +866,11 @@ async function refresh() {
   if ((names.length || nArch) && allBy.get('').length) tabList.push(['', 'Без группы', allBy.get('')]);
   for (const n of pending) tabList.push([n, n, []]);
   tabList.push([ARCH, '🗄 ' + ARCH, allBy.get(ARCH)]);
+  // a user (not the admin): no archive; with one group only that tab, as if it were the whole panel
+  if (!me.admin) {
+    for (let i = tabList.length - 1; i >= 0; i--) if (tabList[i][0] === ARCH || (tabList[i][0] === '' && names.length)) tabList.splice(i, 1);
+    if (names.length === 1) { tabList.shift(); if (tab !== TERM && tab !== names[0]) setTab(names[0], false); }
+  }
   if (all.length && tab !== TERM && !tabList.some(x => x[0] === tab)) setTab('*', false);  // a group that is gone (not before the first data)
   const tabsHtml = tabList.map(([k, label, list]) => {
     // "Все": the dot is the link to the MQTT broker (green / red); a group: red when it has a device without a link
