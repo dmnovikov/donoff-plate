@@ -189,6 +189,9 @@ func point(dev, sub, payload string, at time.Time) string {
 		return fmt.Sprintf("relay,dev=%s,name=%s state=%d %s", tagEsc.Replace(dev), strings.TrimPrefix(sub, "relays/"), v, ts)
 	}
 	name, ok := strings.CutPrefix(sub, "sensors/")
+	if sub == "rssi" { // the Wi-Fi signal, dBm: kept as a sensor for its chart
+		name, ok = sub, true
+	}
 	if !ok && !strings.HasPrefix(sub, "temp_") {
 		return ""
 	}

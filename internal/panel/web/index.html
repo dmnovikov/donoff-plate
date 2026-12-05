@@ -162,7 +162,7 @@ textarea { padding: 4px 8px; font: inherit; font-size: 13px; color: var(--text);
 .hbar.edit i.chg { box-shadow: inset 0 0 0 2px #eab308; }
 .hlab { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-left: 19px; }
 .relay .cfg { margin-left: auto; font-variant-numeric: tabular-nums; }
-.sync { font-size: 12px; } .sync.ok { color: var(--ok); } .sync.bad { color: var(--bad); }
+.sync { font-size: 12px; } .sync.ok { color: var(--ok); } .sync.bad { color: var(--bad); } .sync.warn { color: var(--warn); }
 .sch { display: grid; gap: 4px; }
 .sch select { font: inherit; font-size: 13px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--soft); color: var(--text); max-width: 100%; }
 .sch .q { color: var(--muted); font-size: 12px; }
@@ -717,10 +717,15 @@ function render(d) {
   const ctemp = controlTemp(t, pt);
   const clock = deviceClock(t);
   const relays = Object.keys(t).filter(relayKey).sort();
-  const sensors = Object.keys(t).filter(k => !isTime(k) && !relayKey(k) && !isStatus(k) && !k.endsWith('_json') && !t[k].v.startsWith('{') && (!pt || (k !== pt[0] && !isControlTemp(k)))).sort();
+  const sensors = Object.keys(t).filter(k => k !== 'rssi' && !isTime(k) && !relayKey(k) && !isStatus(k) && !k.endsWith('_json') && !t[k].v.startsWith('{') && (!pt || (k !== pt[0] && !isControlTemp(k)))).sort();
   const rows = [];
   if (t.status) rows.push(['Связь', t.status.v === 'online' ? '<span class="sync ok">online</span>' : `<span class="sync bad">${esc(t.status.v)}</span>`]);
   if (t.time_up) rows.push(['Время работы', `<span class="num">${esc(t.time_up.v)}</span>`]);
+  if (t.rssi && Number.isFinite(Number(t.rssi.v))) {
+    const r = Number(t.rssi.v);
+    const [cls, word] = r >= -65 ? ['ok', 'хороший'] : r >= -75 ? ['', 'нормальный'] : r >= -85 ? ['warn', 'слабый'] : ['bad', 'очень слабый'];
+    rows.push(['Wi-Fi', `<span class="num">${r} дБм</span> <span class="sync ${cls}">${word}</span>`]);
+  }
   const dt = devTime(d.params || {});
   const syncHtml = dt ? (dt.synced ? ' <span class="sync ok" title="sh time: S=1">✓ синхр.</span>' : ' <span class="sync bad" title="sh time: S=0 — расписания, кроме 1 и 2, не работают">⚠ время не синхронизировано</span>') : '';
   if (clock) rows.push(['Часы устройства', `<span class="num">${esc(clock.ts)}</span>${syncHtml}`]);

@@ -16,6 +16,7 @@ func TestPoint(t *testing.T) {
 		{"dmzk13", "b2", "0", "relay,dev=dmzk13,name=b2 state=0 1700000000123"},
 		{"dmzk15", "sensors/temp_out_json", `{"val":"775"}`, ""},
 		{"t14", "sensors/pzem004", `{"current":"3.16"}`, ""},
+		{"lamp1", "rssi", "-67", "sensor,dev=lamp1,name=rssi value=-67 1700000000123"},
 		{"dmzk10", "time_up", "127:47:51", ""},
 		{"dmzk10", "relays/r1", "ON", ""},
 		{"dmzk10", "sensors/temp_in", "nan", ""},
