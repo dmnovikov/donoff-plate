@@ -146,8 +146,10 @@ type Hub struct {
 	groupOrder   []string          // the group tabs in this order; the others go after them by name
 	comments     map[string]string // dev_id -> what it is, where it is
 	commentsPath string
-	cmdsPath     string  // the command journal, one JSON object per line ("" = page only)
-	influx       *Influx // nil = no history
+	cmdsPath     string          // the command journal, one JSON object per line ("" = page only)
+	devPath      string          // the devices file (LoadDevices), "" = not kept
+	gone         map[string]bool // devices deleted by hand: the broker's retained repeats do not bring them back
+	influx       *Influx         // nil = no history
 }
 
 // setTopics fills the full MQTT topic of every series of a history: the topic the device uses now
@@ -527,8 +529,16 @@ func (h *Hub) onMessageR(prefix, topic, payload string, retained bool) {
 	now := time.Now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	will := sub == "status" && strings.TrimSpace(payload) == "offline"
+	if h.gone[id] {
+		if retained || will { // an old repeat of the broker: the device stays deleted
+			return
+		}
+		delete(h.gone, id) // the device spoke itself: it is back
+		h.saveGone()
+	}
 	d := h.device(id)
-	if will := sub == "status" && strings.TrimSpace(payload) == "offline"; (!retained && !will) || d.LastSeen.IsZero() {
+	if (!retained && !will) || d.LastSeen.IsZero() {
 		d.LastSeen = now
 	}
 	switch sub {
@@ -589,6 +599,9 @@ func (h *Hub) onCommand(prefix, topic, payload string) {
 	now := time.Now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.gone[id] { // a command to a deleted device does not bring it back
+		return
+	}
 	d := h.device(id)
 	if sub == "params" && d.takeSent(cmd, now) {
 		return
@@ -1012,6 +1025,13 @@ func ParseNets(s string) ([]netip.Prefix, error) {
 // LoadDevices reads the devices kept by SaveDevices, so that a device silent since the restart
 // is still shown (gray, "last seen ..."); a missing file is no devices.
 func (h *Hub) LoadDevices(path string) error {
+	h.mu.Lock()
+	h.devPath = path
+	err := h.loadGone()
+	h.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -1045,6 +1065,86 @@ func (h *Hub) LoadDevices(path string) error {
 		h.dev[c.ID] = &c
 	}
 	return nil
+}
+
+// DeleteDevice takes an offline device off the panel by hand (with its group and comment), for one that
+// will not come back. A device on line is refused. The broker's
+// retained out/status and out/meta do not bring it back; a message the device sends itself does.
+// The history in InfluxDB stays.
+func (h *Hub) DeleteDevice(id string) error {
+	if !devRe.MatchString(id) {
+		return errors.New("bad device id")
+	}
+	h.mu.Lock()
+	d := h.dev[id]
+	switch {
+	case d == nil:
+		h.mu.Unlock()
+		return errors.New("no such device")
+	case !d.offline():
+		h.mu.Unlock()
+		return errors.New("only an offline device can be deleted")
+	}
+	delete(h.dev, id)
+	if h.gone == nil {
+		h.gone = map[string]bool{}
+	}
+	h.gone[id] = true
+	errs := []error{h.saveGone()}
+	if _, ok := h.groups[id]; ok {
+		errs = append(errs, setIn(h.groups, h.groupsPath, id, ""))
+	}
+	if _, ok := h.comments[id]; ok {
+		errs = append(errs, setIn(h.comments, h.commentsPath, id, ""))
+	}
+	path := h.devPath
+	h.mu.Unlock()
+	if path != "" {
+		errs = append(errs, h.SaveDevices(path))
+	}
+	log.Printf("device %s deleted by hand", id)
+	return errors.Join(errs...)
+}
+
+// offline as the card shows it: out/status offline (the Last Will), or nothing for 5 minutes.
+func (d *Device) offline() bool {
+	return d.Topics["status"].V == "offline" || time.Since(d.LastSeen) > 5*time.Minute
+}
+
+func gonePath(devices string) string { return strings.TrimSuffix(devices, ".json") + "-deleted.json" }
+
+// loadGone / saveGone: the deleted devices, a JSON list next to the devices file (call with h.mu held).
+func (h *Hub) loadGone() error {
+	b, err := os.ReadFile(gonePath(h.devPath))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var ids []string
+	if err := json.Unmarshal(b, &ids); err != nil {
+		return fmt.Errorf("%s: %w", gonePath(h.devPath), err)
+	}
+	h.gone = map[string]bool{}
+	for _, id := range ids {
+		if devRe.MatchString(id) {
+			h.gone[id] = true
+		}
+	}
+	return nil
+}
+
+func (h *Hub) saveGone() error {
+	if h.devPath == "" {
+		return nil
+	}
+	ids := make([]string, 0, len(h.gone))
+	for id := range h.gone {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return writeJSON(gonePath(h.devPath), ids)
 }
 
 // SaveDevices writes the last state of every device (atomically).

@@ -345,3 +345,42 @@ func TestManualAfterPoll(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteDevice(t *testing.T) {
+	dir := t.TempDir()
+	h := New(Creds{User: "donoff"})
+	if err := h.LoadDevices(dir + "/devices.json"); err != nil {
+		t.Fatal(err)
+	}
+	p := "/donoff/"
+	h.onMessage(p, p+"dmzk15/out/sensors/temp_in", "12.50")
+	if err := h.DeleteDevice("dmzk15"); err == nil {
+		t.Fatal("an online device was deleted")
+	}
+	h.onMessageR(p, p+"dmzk15/out/status", "offline", true)
+	if err := h.DeleteDevice("dmzk15"); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.snapshot().Devices) != 0 {
+		t.Fatal("still shown")
+	}
+	// the broker repeats retained out/status and out/meta: the device stays deleted, also after a restart
+	h2 := New(Creds{User: "donoff"})
+	if err := h2.LoadDevices(dir + "/devices.json"); err != nil {
+		t.Fatal(err)
+	}
+	h2.onMessageR(p, p+"dmzk15/out/meta", `{"type":"socket"}`, true)
+	h2.onMessageR(p, p+"dmzk15/out/status", "offline", false)
+	h2.onCommand(p, p+"dmzk15/in/params", "sh time")
+	if n := len(h2.snapshot().Devices); n != 0 {
+		t.Fatalf("came back from retained/will/command: %d", n)
+	}
+	// the device speaks itself: it is back
+	h2.onMessage(p, p+"dmzk15/out/sensors/temp_in", "12.75")
+	if n := len(h2.snapshot().Devices); n != 1 {
+		t.Fatalf("did not come back: %d", n)
+	}
+	if err := h2.DeleteDevice("nope"); err == nil {
+		t.Fatal("unknown device deleted")
+	}
+}

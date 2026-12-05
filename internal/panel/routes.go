@@ -146,6 +146,10 @@ func (h *Hub) routes(u *Users) *http.ServeMux {
 		var in struct{ Order []string }
 		adminJSON("orders the groups", &in, func() error { return h.SetGroupOrder(in.Order) })(w, r)
 	})
+	m.HandleFunc("POST /api/v1/device/delete", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Dev string }
+		adminJSON("deletes devices", &in, func() error { return h.DeleteDevice(in.Dev) })(w, r)
+	})
 	m.HandleFunc("PUT /api/v1/comment", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Dev, Comment string }
 		adminJSON("writes comments", &in, func() error { return h.SetComment(in.Dev, in.Comment) })(w, r)

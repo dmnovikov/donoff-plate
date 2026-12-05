@@ -393,7 +393,7 @@ func (h *Hub) Seed(x *Influx) error {
 	}
 	for _, m := range rows {
 		id, n := m["dev"], m["name"]
-		if known[id] || !devRe.MatchString(id) || n == "" || id == "panel-test" {
+		if known[id] || h.gone[id] || !devRe.MatchString(id) || n == "" || id == "panel-test" {
 			continue
 		}
 		t, err := time.Parse(time.RFC3339Nano, m["_time"])

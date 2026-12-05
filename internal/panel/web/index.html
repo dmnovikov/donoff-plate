@@ -163,6 +163,7 @@ textarea { padding: 4px 8px; font: inherit; font-size: 13px; color: var(--text);
 .hlab { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-left: 19px; }
 .relay .cfg { margin-left: auto; font-variant-numeric: tabular-nums; }
 .sync { font-size: 12px; } .sync.ok { color: var(--ok); } .sync.bad { color: var(--bad); } .sync.warn { color: var(--warn); }
+.sig.ok { color: var(--ok); } .sig.warn { color: var(--warn); } .sig.bad { color: var(--bad); }
 .sch { display: grid; gap: 4px; }
 .sch select { font: inherit; font-size: 13px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--soft); color: var(--text); max-width: 100%; }
 .sch .q { color: var(--muted); font-size: 12px; }
@@ -572,6 +573,7 @@ function makeCard(id) {
       <div class="row"><label></label><div class="gchips"></div></div>
       <div class="row"><label>Комментарий</label><textarea class="cmt-in" rows="3" maxlength="300" placeholder="что это и где стоит"></textarea></div>
       <div class="row"><label></label><button class="btn primary" data-e="save">Сохранить</button><button class="btn" data-e="cancel">Отмена</button><span class="q">Ctrl+Enter — сохранить</span></div>
+      <div class="row del" style="display:none"><label></label><button class="btn" data-e="del" title="только для устройства не на связи; если оно снова пришлёт данные, появится опять">Удалить с панели</button></div>
     </div>
     <div class="hbtn" hidden><a class="sp hlink"><div class="spk"></div><div class="sc"></div></a><a class="go hlink" title="все графики">›</a></div>
     <details>
@@ -598,10 +600,10 @@ function makeCard(id) {
           <div class="cfg"></div>
         </details>
         <details class="jrn"><summary>Журнал команд</summary><div class="jl"></div></details>
+        <details class="feed"><summary>Лог</summary><div class="msgs"></div></details>
       </div>
     </details>
-    <div class="err"></div>
-    <details class="feed"><summary>Лог</summary><div class="msgs"></div></details>`;
+    <div class="err"></div>`;
   const feed = el.querySelector('.feed');
   feed.addEventListener('toggle', () => { if (feed.open) { const b = feed.querySelector('.msgs'); b.scrollTop = b.scrollHeight; } });
   el.querySelector('.ctl').addEventListener('click', async e => {
@@ -691,7 +693,12 @@ function makeCard(id) {
       el.querySelector('.grp').value = groups[id] || '';
       fillChips();
       el.querySelector('.cmt-in').value = comments[id] || '';
+      el.querySelector('.del').style.display = el.classList.contains('stale') ? '' : 'none';
       ced.hidden = false; el.querySelector('.cmt-in').focus();
+    } else if (b.dataset.e === 'del') {
+      if (!confirm(`Удалить ${id} с панели? История останется. Если устройство снова пришлёт данные, оно появится опять.`)) return;
+      api('/api/v1/device/delete', { method: 'POST', body: JSON.stringify({ dev: id }) })
+        .then(() => { closeEd(); refresh(); }, e => { el.querySelector('.err').textContent = e.message; });
     } else if (b.dataset.e === 'save') saveEd();
     else if (b.dataset.e === 'cancel') closeEd();
   });
@@ -726,22 +733,28 @@ function render(d) {
   const relays = Object.keys(t).filter(relayKey).sort();
   const sensors = Object.keys(t).filter(k => k !== 'rssi' && k !== LQI && !isTime(k) && !relayKey(k) && !isStatus(k) && !k.endsWith('_json') && !t[k].v.startsWith('{') && (!pt || (k !== pt[0] && !isControlTemp(k)))).sort();
   const rows = [];
-  if (t.status) rows.push(['Связь', t.status.v === 'online' ? '<span class="sync ok">online</span>' : `<span class="sync bad">${esc(t.status.v)}</span>`]);
-  if (t.time_up) rows.push(['Время работы', `<span class="num">${esc(t.time_up.v)}</span>`]);
-  if (t.rssi && Number.isFinite(Number(t.rssi.v))) {
-    const r = Number(t.rssi.v);
-    const [cls, word] = r >= -65 ? ['ok', 'хороший'] : r >= -75 ? ['', 'нормальный'] : r >= -85 ? ['warn', 'слабый'] : ['bad', 'очень слабый'];
-    rows.push(['Wi-Fi', `<span class="num">${r} дБм</span> <span class="sync ${cls}">${word}</span>`]);
-  }
-  // a device behind the z2m-donoff bridge: out/meta "link" says how it reaches the bridge, zb_lqi is the zigbee signal
+  // one row "Связь": online/offline, how the device is linked (Wi-Fi / Zigbee / Modbus RTU) and its signal,
+  // the number coloured by its level (Wi-Fi RSSI dBm; Zigbee LQI 0–255 of the z2m-donoff bridge, sensor zb_lqi)
   const link = metaLink(t);
+  const sigLv = (v, good, ok, weak) => v >= good ? 'ok' : v >= ok ? '' : v >= weak ? 'warn' : 'bad';
+  const net = [];
+  // out/status when the device has it (Last Will), else by the age of its last message, as the dot
+  if (t.status) net.push(t.status.v === 'online' && a < 300 ? '<span class="sync ok">online</span>' : `<span class="sync bad">${t.status.v === 'online' ? 'offline' : esc(t.status.v)}</span>`);
+  else net.push(a < 300 ? '<span class="sync ok">online</span>' : '<span class="sync bad">offline</span>');
   if (link === 'zigbee' || t[LQI]) {
     const q = t[LQI] ? Number(t[LQI].v) : NaN;
-    const [cls, word] = !Number.isFinite(q) || q < 0 ? ['', 'нет данных'] : q >= 150 ? ['ok', 'хороший'] : q >= 80 ? ['', 'нормальный'] : q >= 40 ? ['warn', 'слабый'] : ['bad', 'очень слабый'];
-    rows.push(['Канал', `<span class="sync ok" title="устройство приходит через zigbee2mqtt и мост z2m-donoff">Zigbee</span>${Number.isFinite(q) && q >= 0 ? ` <span class="num" title="LQI, 0–255">LQI ${q}</span>` : ''} <span class="sync ${cls}">${word}</span>`]);
+    net.push('<span title="через zigbee2mqtt и мост z2m-donoff">Zigbee</span>' + (Number.isFinite(q) && q >= 0 ? ` <span class="num sig ${sigLv(q, 150, 80, 40)}" title="LQI, 0–255: от 150 хорошо, ниже 40 слабо">${q}</span>` : ''));
   } else if (link === 'modbus') {
-    rows.push(['Канал', '<span class="sync ok" title="мост z2m-donoff сам опрашивает устройство по RS-485">Modbus RTU</span>']);
+    net.push('<span title="мост z2m-donoff сам опрашивает устройство по RS-485">Modbus RTU</span>');
+  } else if (link === 'ethernet') {
+    net.push('Ethernet');
+  } else if (link === 'wifi' || (t.rssi && Number.isFinite(Number(t.rssi.v)))) {
+    const r = t.rssi ? Number(t.rssi.v) : NaN;
+    if (!Number.isFinite(r)) net.push('Wi-Fi');
+    else net.push(`Wi-Fi <span class="num sig ${sigLv(r, -65, -75, -85)}" title="RSSI, дБм: от −65 хорошо, хуже −85 очень слабо">${r} дБм</span>`);
   }
+  rows.push(['Связь', net.join(' · ')]);
+  if (t.time_up) rows.push(['Время работы', `<span class="num">${esc(t.time_up.v)}</span>`]);
   const dt = devTime(d.params || {});
   const syncHtml = dt ? (dt.synced ? ' <span class="sync ok" title="sh time: S=1">✓ синхр.</span>' : ' <span class="sync bad" title="sh time: S=0 — расписания, кроме 1 и 2, не работают">⚠ время не синхронизировано</span>') : '';
   if (clock) rows.push(['Часы устройства', `<span class="num">${esc(clock.ts)}</span>${syncHtml}`]);
