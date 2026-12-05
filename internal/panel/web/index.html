@@ -705,6 +705,13 @@ function makeCard(id) {
   return el;
 }
 
+// the zigbee link quality of a bridged device (z2m-donoff: the sensor zb_lqi)
+const LQI = 'sensors/zb_lqi';
+function metaLink(t) {
+  if (!t.meta) return '';
+  try { return JSON.parse(t.meta.v).link || ''; } catch (e) { return ''; }
+}
+
 function render(d) {
   d.info = d.info || []; d.log = d.log || []; d.cmds = d.cmds || []; d.topics = d.topics || {};
   const el = cards.get(d.id) || makeCard(d.id);
@@ -717,7 +724,7 @@ function render(d) {
   const ctemp = controlTemp(t, pt);
   const clock = deviceClock(t);
   const relays = Object.keys(t).filter(relayKey).sort();
-  const sensors = Object.keys(t).filter(k => k !== 'rssi' && !isTime(k) && !relayKey(k) && !isStatus(k) && !k.endsWith('_json') && !t[k].v.startsWith('{') && (!pt || (k !== pt[0] && !isControlTemp(k)))).sort();
+  const sensors = Object.keys(t).filter(k => k !== 'rssi' && k !== LQI && !isTime(k) && !relayKey(k) && !isStatus(k) && !k.endsWith('_json') && !t[k].v.startsWith('{') && (!pt || (k !== pt[0] && !isControlTemp(k)))).sort();
   const rows = [];
   if (t.status) rows.push(['Связь', t.status.v === 'online' ? '<span class="sync ok">online</span>' : `<span class="sync bad">${esc(t.status.v)}</span>`]);
   if (t.time_up) rows.push(['Время работы', `<span class="num">${esc(t.time_up.v)}</span>`]);
@@ -725,6 +732,15 @@ function render(d) {
     const r = Number(t.rssi.v);
     const [cls, word] = r >= -65 ? ['ok', 'хороший'] : r >= -75 ? ['', 'нормальный'] : r >= -85 ? ['warn', 'слабый'] : ['bad', 'очень слабый'];
     rows.push(['Wi-Fi', `<span class="num">${r} дБм</span> <span class="sync ${cls}">${word}</span>`]);
+  }
+  // a device behind the z2m-donoff bridge: out/meta "link" says how it reaches the bridge, zb_lqi is the zigbee signal
+  const link = metaLink(t);
+  if (link === 'zigbee' || t[LQI]) {
+    const q = t[LQI] ? Number(t[LQI].v) : NaN;
+    const [cls, word] = !Number.isFinite(q) || q < 0 ? ['', 'нет данных'] : q >= 150 ? ['ok', 'хороший'] : q >= 80 ? ['', 'нормальный'] : q >= 40 ? ['warn', 'слабый'] : ['bad', 'очень слабый'];
+    rows.push(['Канал', `<span class="sync ok" title="устройство приходит через zigbee2mqtt и мост z2m-donoff">Zigbee</span>${Number.isFinite(q) && q >= 0 ? ` <span class="num" title="LQI, 0–255">LQI ${q}</span>` : ''} <span class="sync ${cls}">${word}</span>`]);
+  } else if (link === 'modbus') {
+    rows.push(['Канал', '<span class="sync ok" title="мост z2m-donoff сам опрашивает устройство по RS-485">Modbus RTU</span>']);
   }
   const dt = devTime(d.params || {});
   const syncHtml = dt ? (dt.synced ? ' <span class="sync ok" title="sh time: S=1">✓ синхр.</span>' : ' <span class="sync bad" title="sh time: S=0 — расписания, кроме 1 и 2, не работают">⚠ время не синхронизировано</span>') : '';
