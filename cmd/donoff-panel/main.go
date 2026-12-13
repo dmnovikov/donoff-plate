@@ -28,6 +28,8 @@ func main() {
 	influx := flag.String("influx", "influx.creds", "file with InfluxDB 2: lines url=, org=, bucket=, token= (\"\" = no history)")
 	usersListen := flag.String("users-listen", "", "a second address of the page where everyone logs in (for a tunnel, e.g. 127.0.0.1:8091); a user sees only the devices of their groups")
 	usersFile := flag.String("users", "donoff-panel-users.json", "file of the users (made on the first start with the user admin and its invite link in the log; \"\" = no users)")
+	tgToken := flag.String("telegram-token", "", "file with the token of the Telegram bot that sends the links for a forgotten password (needs --public-url)")
+	publicURL := flag.String("public-url", "", "public address of the page, e.g. https://donoff.example (the links the bot sends)")
 	trusted := flag.String("trusted", "192.168.0.0/16", "networks that may open the page and send commands (loopback always)")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "donoff-panel %s: devices of /<user>/+/out/#, commands to /<user>/<dev_id>/in/params\n\n", version)
@@ -102,6 +104,21 @@ func main() {
 			log.Printf("users: made %s with the user admin; set its password at <the page>/invite?t=%s (valid 7 days)", *usersFile, invite)
 		}
 	}
+	var stopTG context.CancelFunc = func() {}
+	if *tgToken != "" {
+		if users == nil {
+			log.Fatal("--telegram-token needs --users")
+		}
+		t, err := panel.NewTelegram(*tgToken, *publicURL, users)
+		if err != nil {
+			log.Fatal(err)
+		}
+		h.TG = t
+		var tctx context.Context
+		tctx, stopTG = context.WithCancel(context.Background())
+		go t.Run(tctx)
+	}
+	defer stopTG()
 	srv.Handler = h.Handler(nets, users)
 	var tsrv *http.Server
 	if *usersListen != "" {

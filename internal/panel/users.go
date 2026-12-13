@@ -44,6 +44,7 @@ type User struct {
 	Gen         int       `json:"gen"`              // in every session cookie; +1 = all sessions out
 	Invite      string    `json:"invite,omitempty"` // sha256 of the invite token
 	InviteUntil time.Time `json:"invite_until,omitzero"`
+	Telegram    int64     `json:"telegram,omitempty"` // chat of the user with the bot (reset links go there)
 }
 
 // UserView is a user for the admin page (no secrets).
@@ -54,6 +55,7 @@ type UserView struct {
 	Groups      []string  `json:"groups"`
 	HasPassword bool      `json:"has_password"`
 	InviteUntil time.Time `json:"invite_until,omitzero"`
+	Telegram    bool      `json:"telegram"`
 }
 
 type Users struct {
@@ -121,10 +123,47 @@ func (u *Users) find(name string) *User {
 	return nil
 }
 
-func (u *Users) newInvite(x *User) string {
+func (u *Users) newInvite(x *User) string { return u.newInviteFor(x, inviteTTL) }
+
+func (u *Users) newInviteFor(x *User, ttl time.Duration) string {
 	t := randHex(24)
-	x.Invite, x.InviteUntil = sha(t), time.Now().Add(inviteTTL).UTC()
+	x.Invite, x.InviteUntil = sha(t), time.Now().Add(ttl).UTC()
 	return t
+}
+
+// SetTelegram links the chat to the user (0 = unlink); a chat belongs to one user only.
+func (u *Users) SetTelegram(name string, chat int64) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	x := u.find(name)
+	if x == nil {
+		return errors.New("no such user")
+	}
+	if chat != 0 {
+		for _, y := range u.List {
+			if y.Telegram == chat {
+				y.Telegram = 0
+			}
+		}
+	}
+	x.Telegram = chat
+	return u.save()
+}
+
+// ResetLink: a new invite token valid for ttl and the chat to send it to, for a user with a linked
+// Telegram ("", 0 = no such user or no Telegram).
+func (u *Users) ResetLink(name string, ttl time.Duration) (string, int64) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	x := u.find(name)
+	if x == nil || x.Telegram == 0 {
+		return "", 0
+	}
+	t := u.newInviteFor(x, ttl)
+	if err := u.save(); err != nil {
+		return "", 0
+	}
+	return t, x.Telegram
 }
 
 func hashPassword(p string) (string, error) {
@@ -155,7 +194,7 @@ func checkPassword(hash, p string) bool {
 func (u *Users) view(x *User) UserView {
 	g := append([]string{}, x.Groups...)
 	sort.Strings(g)
-	v := UserView{Name: x.Name, Admin: x.Admin, Control: x.Control, Groups: g, HasPassword: x.Hash != ""}
+	v := UserView{Name: x.Name, Admin: x.Admin, Control: x.Control, Groups: g, HasPassword: x.Hash != "", Telegram: x.Telegram != 0}
 	if x.Invite != "" && time.Now().Before(x.InviteUntil) {
 		v.InviteUntil = x.InviteUntil
 	}
@@ -323,10 +362,16 @@ func (u *Users) fail() {
 	u.failMu.Unlock()
 }
 
+// The errors of Login.
+var (
+	ErrLoginLimit = errors.New("too many wrong logins, wait a minute")
+	ErrLoginWrong = errors.New("wrong name or password")
+)
+
 // Login checks the password (at most 10 wrong logins a minute for all together).
 func (u *Users) Login(name, password string) error {
 	if u.limited() {
-		return errors.New("too many wrong logins, wait a minute")
+		return ErrLoginLimit
 	}
 	u.mu.Lock()
 	x := u.find(name)
@@ -337,7 +382,7 @@ func (u *Users) Login(name, password string) error {
 	u.mu.Unlock()
 	if hash == "" || !checkPassword(hash, password) {
 		u.fail()
-		return errors.New("wrong name or password")
+		return ErrLoginWrong
 	}
 	return nil
 }
@@ -362,11 +407,12 @@ func (u *Users) Session(name string) string {
 
 // Who is the one behind a request: the user of the session, or the admin of the trusted networks.
 type Who struct {
-	Name    string          `json:"name"`
-	Admin   bool            `json:"admin"`
-	Control bool            `json:"control"`
-	Groups  map[string]bool `json:"-"`
-	Session bool            `json:"session"` // logged in (false: a trusted network)
+	Name     string          `json:"name"`
+	Admin    bool            `json:"admin"`
+	Control  bool            `json:"control"`
+	Groups   map[string]bool `json:"-"`
+	Session  bool            `json:"session"`  // logged in (false: a trusted network)
+	Telegram bool            `json:"telegram"` // a Telegram chat is linked
 }
 
 func (w *Who) CanSee(group string) bool { return w.Admin || (group != "" && w.Groups[group]) }
@@ -393,7 +439,7 @@ func (u *Users) FromRequest(r *http.Request) *Who {
 	if x == nil || x.Gen != gen || x.Hash == "" {
 		return nil
 	}
-	w := &Who{Name: x.Name, Admin: x.Admin, Control: x.Control || x.Admin, Groups: map[string]bool{}, Session: true}
+	w := &Who{Name: x.Name, Admin: x.Admin, Control: x.Control || x.Admin, Groups: map[string]bool{}, Session: true, Telegram: x.Telegram != 0}
 	for _, g := range x.Groups {
 		w.Groups[g] = true
 	}

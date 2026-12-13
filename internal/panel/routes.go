@@ -50,6 +50,10 @@ func decode(r *http.Request, v any) bool {
 //	POST /api/v1/users/{name}/invite    admin: a new invite (set / reset the password) -> {"invite": token}
 //	POST /api/v1/users/{name}/logout    admin: end every session of the user
 //	DELETE /api/v1/users/{name}         admin
+//	GET  /api/v1/forgot                 {"telegram": the bot works}
+//	POST /api/v1/forgot                 {"name"}: the reset link to the user's Telegram (same answer for any name)
+//	POST /api/v1/telegram               logged in: {"url": t.me link that links the chat to me}
+//	DELETE /api/v1/telegram             logged in: unlink my Telegram
 func (h *Hub) routes(u *Users) *http.ServeMux {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /{$}", html(page))
@@ -67,6 +71,7 @@ func (h *Hub) routes(u *Users) *http.ServeMux {
 	m.HandleFunc("GET /api/v1/state", func(w http.ResponseWriter, r *http.Request) {
 		v := h.snapshotFor(whoOf(r))
 		v.Users = u != nil
+		v.Telegram = u != nil && h.TG != nil
 		reply(w, 200, v)
 	})
 	m.HandleFunc("GET /api/v1/history", func(w http.ResponseWriter, r *http.Request) {
@@ -184,7 +189,11 @@ func (h *Hub) routes(u *Users) *http.ServeMux {
 		name, pass := strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("password")
 		if err := u.Login(name, pass); err != nil {
 			log.Printf("login %q from %s: %v", name, r.RemoteAddr, err)
-			http.Redirect(w, r, "/login?e=1", http.StatusSeeOther)
+			e := "1"
+			if errors.Is(err, ErrLoginLimit) {
+				e = "limit"
+			}
+			http.Redirect(w, r, "/login?e="+e, http.StatusSeeOther)
 			return
 		}
 		setSession(w, u.Session(name), int(sessionTTL.Seconds()))
@@ -218,6 +227,55 @@ func (h *Hub) routes(u *Users) *http.ServeMux {
 		log.Printf("invite accepted: %q from %s", name, r.RemoteAddr)
 		reply(w, 200, map[string]string{"ok": "password set", "name": name})
 	})
+
+	m.HandleFunc("GET /api/v1/forgot", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]bool{"telegram": h.TG != nil})
+	})
+	m.HandleFunc("POST /api/v1/forgot", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Name string }
+		if h.TG == nil {
+			bad(w, 404, "no Telegram bot: ask the admin for a link")
+			return
+		}
+		if !decode(r, &in) {
+			bad(w, 400, "bad JSON")
+			return
+		}
+		name := strings.TrimSpace(in.Name)
+		err := h.TG.Forgot(r.Context(), name)
+		log.Printf("forgot %q from %s: %v", name, r.RemoteAddr, err)
+		if errors.Is(err, ErrLoginLimit) {
+			bad(w, 429, "too many requests, wait a minute")
+			return
+		}
+		reply(w, 200, map[string]string{"ok": "sent if linked"})
+	})
+	session := func(f func(w http.ResponseWriter, r *http.Request, name string)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			who := whoOf(r)
+			if who == nil || !who.Session || h.TG == nil {
+				bad(w, 403, "log in as a user (and the panel needs the bot)")
+				return
+			}
+			f(w, r, who.Name)
+		}
+	}
+	m.HandleFunc("POST /api/v1/telegram", session(func(w http.ResponseWriter, r *http.Request, name string) {
+		link, err := h.TG.LinkURL(name)
+		if err != nil {
+			bad(w, 503, err.Error())
+			return
+		}
+		reply(w, 200, map[string]string{"url": link})
+	}))
+	m.HandleFunc("DELETE /api/v1/telegram", session(func(w http.ResponseWriter, r *http.Request, name string) {
+		if err := u.SetTelegram(name, 0); err != nil {
+			bad(w, 400, err.Error())
+			return
+		}
+		log.Printf("telegram: unlinked from %q", name)
+		reply(w, 200, map[string]string{"ok": "unlinked"})
+	}))
 
 	admin := func(f http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {

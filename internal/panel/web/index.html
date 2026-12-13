@@ -885,6 +885,7 @@ async function refresh() {
   document.body.classList.toggle('viewer', !me.control);
   const whoHtml = (me.name ? `<span>${esc(me.name)}${me.admin ? ' · админ' : me.control ? '' : ' · просмотр'}</span>` : '')
     + (me.admin && s.users ? '<a href="/admin">Пользователи</a>' : '')
+    + (me.session && s.telegram ? `<button id="tglink" data-on="${me.telegram ? 1 : ''}" title="${me.telegram ? 'Telegram привязан: туда придёт ссылка, если забудете пароль. Нажмите, чтобы отвязать' : 'Привязать Telegram: туда придёт ссылка, если забудете пароль'}">Telegram${me.telegram ? ' ✓' : ''}</button>` : '')
     + (me.session ? '<form method="post" action="/logout" style="display:inline"><button>Выйти</button></form>' : '');
   if ($('who').dataset.html !== whoHtml) { $('who').innerHTML = whoHtml; $('who').dataset.html = whoHtml; }
   $('grouplist').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
@@ -1008,6 +1009,21 @@ function fillSettings() {
   if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
 }
 async function groupsChanged() { $('tabs').dataset.html = ''; await refresh(); fillSettings(); }
+$('who').addEventListener('click', async e => {
+  const b = e.target.closest('#tglink');
+  if (!b) return;
+  if (b.dataset.on) {
+    if (!confirm('Отвязать Telegram? Ссылка для нового пароля туда больше не придёт.')) return;
+    const r = await fetch('/api/v1/telegram', { method: 'DELETE' });
+    if (!r.ok) alert((await r.json().catch(() => ({}))).error || r.statusText);
+    return;
+  }
+  const r = await fetch('/api/v1/telegram', { method: 'POST' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { alert(j.error || r.statusText); return; }
+  alert('Сейчас откроется бот панели в Telegram: нажмите в нём «Start» (Запустить). Ссылка действует 10 минут.');
+  location.href = j.url;
+});
 $('gear').addEventListener('click', () => { $('sett').hidden = false; fillSettings(); });
 $('sett').addEventListener('click', async e => {
   if (e.target === $('sett')) { $('sett').hidden = true; return; }

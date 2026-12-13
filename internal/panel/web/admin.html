@@ -80,7 +80,7 @@ async function load() {
   $('ngroups').innerHTML = chips(data.groups, [], 'ng');
   $('users').innerHTML = data.users.map(u => `
     <div class="box" data-u="${esc(u.name)}">
-      <h2>${esc(u.name)} ${u.admin ? '<span class="tag a">админ</span>' : ''} ${u.has_password ? '' : '<span class="tag">пароль не задан</span>'}
+      <h2>${esc(u.name)} ${u.admin ? '<span class="tag a">админ</span>' : ''} ${u.has_password ? '' : '<span class="tag">пароль не задан</span>'} ${u.telegram ? '<span class="tag">Telegram</span>' : ''}
         ${u.invite_until ? `<span class="q">ссылка действует до ${dt(u.invite_until)}</span>` : ''}</h2>
       <div class="row"><label><input type="checkbox" class="control"${u.control ? ' checked' : ''}${u.admin ? ' disabled' : ''}> управление (команды устройствам)</label>
         <label><input type="checkbox" class="admin"${u.admin ? ' checked' : ''}> админ (видит всё)</label></div>

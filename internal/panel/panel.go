@@ -136,6 +136,7 @@ type BrokerState struct {
 
 type Hub struct {
 	creds Creds
+	TG    *Telegram // the bot for forgotten passwords (nil = none); set before Handler
 	cli   paho.Client
 
 	mu           sync.Mutex
@@ -867,7 +868,8 @@ type stateView struct {
 	Order    []string          `json:"group_order"`
 	History  bool              `json:"history"` // /api/v1/history works
 	Me       *Who              `json:"me,omitempty"`
-	Users    bool              `json:"users"` // the panel has users (the admin page works)
+	Users    bool              `json:"users"`              // the panel has users (the admin page works)
+	Telegram bool              `json:"telegram,omitempty"` // the bot for forgotten passwords works
 	Now      time.Time         `json:"now"`
 }
 
@@ -963,7 +965,7 @@ func (h *Hub) Handler(trusted []netip.Prefix, u *Users) http.Handler {
 // a user sees only the devices of their groups and may send commands only with "control".
 func (h *Hub) UsersHandler(u *Users) http.Handler {
 	m := h.routes(u)
-	open := map[string]bool{"/login": true, "/invite": true, "/api/v1/invite": true, "/logout": true}
+	open := map[string]bool{"/login": true, "/invite": true, "/api/v1/invite": true, "/api/v1/forgot": true, "/logout": true}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who := u.FromRequest(r)
 		if who == nil && !open[r.URL.Path] {
