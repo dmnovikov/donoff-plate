@@ -162,6 +162,12 @@ textarea { padding: 4px 8px; font: inherit; font-size: 13px; color: var(--text);
 .hbar.edit i.chg { box-shadow: inset 0 0 0 2px #eab308; }
 .hlab { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-left: 19px; }
 .relay .cfg { margin-left: auto; font-variant-numeric: tabular-nums; }
+/* a three-phase meter (JSY-MK-333): the phases in a table */
+.ph3 { border-collapse: collapse; font-size: 13px; margin: 4px 0 2px; width: 100%; max-width: 320px; }
+.ph3 th { color: var(--muted); font-weight: 400; text-align: right; padding: 1px 8px 1px 0; }
+.ph3 th:first-child { text-align: left; }
+.ph3 td { text-align: right; padding: 1px 8px 1px 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ph3 td.none { color: var(--bad); }
 .sync { font-size: 12px; } .sync.ok { color: var(--ok); } .sync.bad { color: var(--bad); } .sync.warn { color: var(--warn); }
 .sig.ok { color: var(--ok); } .sig.warn { color: var(--warn); } .sig.bad { color: var(--bad); }
 .sch { display: grid; gap: 4px; }
@@ -448,8 +454,8 @@ async function spark(id, el, main) {
     const o = h.others || [];
     const rank = n => n === main ? 0 : n === 'temp_out' ? 1 : n === 'temp_in' ? 3 : 2;
     const temps = h.temps.slice().sort((a, b) => rank(a.name) - rank(b.name));
-    const s = temps.find(x => x.pts.length > 1) || temps[0] || o.find(x => x.name === 'sct013x3') || o.find(x => /^sct|current/.test(x.name)) || o[0];
-    const unit = !s ? '' : /^temp/.test(s.name) ? '°C' : /^sct|current/.test(s.name) ? 'А' : /power/.test(s.name) ? 'Вт' : /volt|volage/.test(s.name) ? 'В' : '';
+    const s = (!temps.some(x => x.name === main) && o.find(x => x.name === main && x.pts.length > 1)) || temps.find(x => x.pts.length > 1) || temps[0] || o.find(x => x.name === 'sct013x3') || o.find(x => /^sct|current/.test(x.name)) || o[0];
+    const unit = !s ? '' : /^temp/.test(s.name) ? '°C' : /^sct|current/.test(s.name) ? 'А' : /power|^jsy3_p[abc]?$/.test(s.name) ? 'Вт' : /volt|volage/.test(s.name) ? 'В' : '';
     const box = el.querySelector('.spk'), cap = el.querySelector('.sc');
     if (!s || s.pts.length < 2) { box.innerHTML = ''; cap.innerHTML = s ? '<span>история копится…</span>' : ''; }
     else {
@@ -714,6 +720,18 @@ function makeCard(id) {
 
 // the zigbee link quality of a bridged device (z2m-donoff: the sensor zb_lqi)
 const LQI = 'sensors/zb_lqi';
+// a three-phase meter: sensors jsy3_* (the JSY-MK-333 of the z2m-donoff bridge); the phases go in a table,
+// the total power is the big number, energy and frequency are rows
+const J3 = /^sensors\/jsy3_/;
+function jsy3Html(t) {
+  const g = n => t['sensors/jsy3_' + n];
+  const cell = x => !x ? '<td>—</td>' : Number(x.v) === -127 ? '<td class="none">—</td>' : `<td>${esc(x.v)}</td>`;
+  const rows = [['U', 'В', 'u'], ['I', 'А', 'i'], ['P', 'Вт', 'p'], ['cos φ', '', 'pf']]
+    .filter(r => ['a', 'b', 'c'].some(ph => g(r[2] + ph)))
+    .map(([l, u, k]) => `<tr><th>${l}${u ? ', ' + u : ''}</th>${['a', 'b', 'c'].map(ph => cell(g(k + ph))).join('')}</tr>`);
+  return rows.length ? `<table class="ph3"><tr><th></th><th>A</th><th>B</th><th>C</th></tr>${rows.join('')}</table>` : '';
+}
+
 function metaLink(t) {
   if (!t.meta) return '';
   try { return JSON.parse(t.meta.v).link || ''; } catch (e) { return ''; }
@@ -732,6 +750,8 @@ function render(d) {
   const clock = deviceClock(t);
   const relays = Object.keys(t).filter(relayKey).sort();
   const sensors = Object.keys(t).filter(k => k !== 'rssi' && k !== LQI && !isTime(k) && !relayKey(k) && !isStatus(k) && !k.endsWith('_json') && !t[k].v.startsWith('{') && (!pt || (k !== pt[0] && !isControlTemp(k)))).sort();
+  const j3 = sensors.some(k => J3.test(k));
+  const j3p = j3 ? t['sensors/jsy3_p'] : null;
   const rows = [];
   // one row "Связь": online/offline, how the device is linked (Wi-Fi / Zigbee / Modbus RTU) and its signal,
   // the number coloured by its level (Wi-Fi RSSI dBm; Zigbee LQI 0–255 of the z2m-donoff bridge, sensor zb_lqi)
@@ -761,7 +781,14 @@ function render(d) {
   else if (dt) rows.push(['Часы устройства', `<span class="num">${dt.h}:${String(dt.m).padStart(2, '0')}</span>${syncHtml}`]);
   // more than 4 sensors: the first 4 with values (-127 = no sensor) stay, the rest go under the arrow
   const bad = k => Number(t[k].v) === -127;
-  const ordered = sensors.length > 4 ? [...sensors.filter(k => !bad(k)), ...sensors.filter(bad)] : sensors;
+  if (j3) {
+    const e = t['sensors/jsy3_e'], f = t['sensors/jsy3_f'];
+    const sv = x => `<span class="num sv${Number(x.v) === -127 ? ' none' : ''}">${esc(x.v)}</span>`;
+    if (e) rows.push(['Энергия', `${sv(e)} кВт·ч`]);
+    if (f) rows.push(['Частота', `${sv(f)} Гц`]);
+  }
+  const plain = j3 ? sensors.filter(k => !J3.test(k)) : sensors;
+  const ordered = plain.length > 4 ? [...plain.filter(k => !bad(k)), ...plain.filter(bad)] : plain;
   const srow = k => [esc(sensorName(k)), `<span class="num sv${bad(k) ? ' none' : ''}">${esc(t[k].v)}</span>`];
   for (const k of ordered.slice(0, 4)) rows.push(srow(k));
   const extra = ordered.slice(4).map(srow);
@@ -794,7 +821,9 @@ function render(d) {
     <div class="top" draggable="true" title="перетащите на вкладку, чтобы перенести в группу"><span class="dot ${dot}"></span><h2>${esc(d.id)}</h2><span class="seen">${ago(d.last_seen)} назад</span><button class="ebtn" data-e="edit" title="группа и комментарий">✎</button></div>
     ${comments[d.id] ? `<div class="cmt">${esc(comments[d.id])}</div>` : ''}
     ${a > 300 || offl ? `<div class="lost"><b>Нет связи</b> · последний раз ${new Date(d.last_seen).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} (${ago(d.last_seen)} назад)</div>` : a > 60 ? `<div class="lost warn"><b>Нет данных ${ago(d.last_seen)}</b> · показания старые, команда может не дойти</div>` : ''}
+    ${!pt && j3p ? `<div class="big${Number(j3p.v) === -127 ? ' none' : ''}">${esc(j3p.v)} <small>Вт</small><span class="lbl">мощность, сумма фаз</span></div>` : ''}
     ${pt ? `<div class="big${Number(pt[1].v) === -127 ? ' none' : ''}">${esc(pt[1].v)} <small>°C</small><span class="lbl">${esc(sensorName(pt[0]))}</span>${ctemp !== null ? `<span class="lbl">(${esc(ctemp)} temp_in)</span>` : ''}</div>` : ''}
+    ${j3 ? jsy3Html(t) : ''}
     ${rows.length ? `<div class="kv">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>` : ''}
     ${extra.length ? `<details class="more"${moreOpen ? ' open' : ''}><summary>ещё ${extra.length}</summary><div class="kv">${extra.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div></details>` : ''}
     ${relayHtml ? `<div class="relays">${relayHtml}</div>` : ''}
@@ -805,7 +834,7 @@ function render(d) {
   if (rbox.dataset.html !== rctl) { rbox.innerHTML = rctl || '<span class="q">реле нет</span>'; rbox.dataset.html = rctl; }
   schControls(d.id, el, relays, P, nowH);
   el.querySelector('.hbtn').hidden = !(hasHistory && (relays.length || sensors.length || pt));
-  if (hasHistory) spark(d.id, el, pt ? sensorName(pt[0]) : '');
+  if (hasHistory) spark(d.id, el, pt ? sensorName(pt[0]) : j3p ? 'jsy3_p' : '');
   // the last answer with levels: "C=2600,D=2600,N=2600 dT=100"
   const lv = P.tls;
   el.querySelector('.levels').textContent = lv
