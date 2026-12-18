@@ -594,9 +594,9 @@ function makeCard(id) {
         <div class="row"><label>Реле</label><span class="rctl"></span></div>
         <details class="thr"><summary>Термостат</summary>
           <div class="row"><label>Режим</label><button class="btn" data-a="heat" title="нагрев (hotter=1)">🔥</button><button class="btn" data-a="cool" title="охлаждение (cooler=1)">❄</button><button class="btn" data-a="autooff" title="выключить термостат">выкл</button><span class="q thmode"></span></div>
-          <div class="row" title="ctempl: работает, пока часы розетки не синхронизированы или деление на день и ночь выключено"><label>Офлайн, °C</label><input type="number" class="lv" data-p="ctempl" step="0.5" min="-40" max="100"><button class="btn primary" data-a="lv">Задать</button></div>
-          <div class="row" title="dtempl: часы, отмеченные в схеме дня (onoffschm1, обычно своя схема 99)"><label>День, °C</label><input type="number" class="lv" data-p="dtempl" step="0.5" min="-40" max="100"><button class="btn primary" data-a="lv">Задать</button></div>
-          <div class="row" title="ntempl: остальные часы"><label>Ночь, °C</label><input type="number" class="lv" data-p="ntempl" step="0.5" min="-40" max="100"><button class="btn primary" data-a="lv">Задать</button></div>
+          <div class="row" title="ctempl: работает, пока часы розетки не синхронизированы или деление на день и ночь выключено"><label>Офлайн, °C</label><input type="number" class="lv" data-p="ctempl" step="0.5" min="-40" max="150"><button class="btn primary" data-a="lv">Задать</button></div>
+          <div class="row" title="dtempl: часы, отмеченные в схеме дня (onoffschm1, обычно своя схема 99)"><label>День, °C</label><input type="number" class="lv" data-p="dtempl" step="0.5" min="-40" max="150"><button class="btn primary" data-a="lv">Задать</button></div>
+          <div class="row" title="ntempl: остальные часы"><label>Ночь, °C</label><input type="number" class="lv" data-p="ntempl" step="0.5" min="-40" max="150"><button class="btn primary" data-a="lv">Задать</button></div>
           <div class="row"><label>Гистерезис, °C</label><input type="number" class="lv" data-p="tdelta" step="0.1" min="0" max="20"><button class="btn primary" data-a="lv">Задать</button></div>
           <div class="thsch"></div>
         </details>
